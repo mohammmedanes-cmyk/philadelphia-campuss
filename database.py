@@ -4,9 +4,91 @@ import json
 import sqlite3
 from flask import g
 
-DATABASE = os.environ.get('CAMPUS_DB_PATH') or os.path.join(os.path.dirname(__file__), 'university_forum.db')
+DATABASE = os.path.join(os.path.dirname(__file__), 'university_forum.db')
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), 'schema.sql')
 BACKUP_JSON_PATH = os.path.join(os.path.dirname(__file__), 'users_backup.json')
+
+DEFAULT_SQLITE_SCHEMA = """
+DROP TABLE IF EXISTS grades;
+DROP TABLE IF EXISTS likes;
+DROP TABLE IF EXISTS comments;
+DROP TABLE IF EXISTS posts;
+DROP TABLE IF EXISTS users;
+
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    first_name TEXT DEFAULT '',
+    last_name TEXT DEFAULT '',
+    date_of_birth TEXT DEFAULT '',
+    photo_url TEXT DEFAULT '',
+    student_id_code TEXT DEFAULT '',
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    country TEXT NOT NULL,
+    bio TEXT DEFAULT '',
+    avatar_color TEXT DEFAULT '#1E3A8A',
+    role TEXT DEFAULT 'student',
+    academic_year TEXT DEFAULT '1st Year (السنة الأولى)',
+    class_name TEXT DEFAULT 'Class A',
+    living_street TEXT DEFAULT '',
+    parents_name TEXT DEFAULT '',
+    parents_phone TEXT DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (post_id) REFERENCES posts (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE TABLE likes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    post_id INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, post_id),
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES posts (id) ON DELETE CASCADE
+);
+
+CREATE TABLE grades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL,
+    teacher_id INTEGER,
+    subject TEXT NOT NULL,
+    score REAL NOT NULL,
+    max_score REAL DEFAULT 20.0,
+    grade_letter TEXT DEFAULT '',
+    semester TEXT DEFAULT 'Semester 1',
+    notes TEXT DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (teacher_id) REFERENCES users (id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_specialty ON posts (specialty);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (post_id);
+CREATE INDEX IF NOT EXISTS idx_grades_student ON grades (student_id);
+CREATE INDEX IF NOT EXISTS idx_grades_teacher ON grades (teacher_id);
+"""
 
 # Check if a persistent PostgreSQL database is provided (Render / Supabase / Neon / Railway)
 DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
@@ -222,8 +304,12 @@ def init_db():
     else:
         conn = sqlite3.connect(DATABASE)
         conn.execute("PRAGMA foreign_keys = ON")
-        with open(SCHEMA_PATH, 'r', encoding='utf-8') as f:
-            conn.executescript(f.read())
+        if os.path.exists(SCHEMA_PATH):
+            with open(SCHEMA_PATH, 'r', encoding='utf-8') as f:
+                schema_sql = f.read()
+        else:
+            schema_sql = DEFAULT_SQLITE_SCHEMA
+        conn.executescript(schema_sql)
         conn.commit()
         conn.close()
 
